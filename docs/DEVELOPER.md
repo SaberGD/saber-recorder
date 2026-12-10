@@ -75,7 +75,7 @@ MV3, Chrome 116+. Current version **1.4.0** (popup asks lecture / meeting / free
 
 **Packaging:** `bash scripts/package.sh` → `dist/Saber-Recorder-<version>.zip`. Bump `version` in `manifest.json` and the `v1.x.x` label in `popup.html`. Keep `extension/meet-recorder/` in the system repo identical (it has no `scripts/`, `docs/`).
 
-**Publishing a new version:** upload the zip to Hostinger as both `downloads/Saber-Recorder-<version>.zip` and `downloads/Saber-Recorder.zip` (see §10). If it is ever published to the Chrome Web Store, the store gives a new extension ID, which **must** be added to `VITE_RECORDER_EXTENSION_IDS` (the link page only talks to known IDs). `externally_connectable` lists web origins, so it stays as is.
+**Publishing a new version:** copy the files into `extension/meet-recorder/` in the system repo, add a `<version>: ...` line to its `RELEASE_NOTES.txt`, and push to `main`. The deploy builds `downloads/Saber-Recorder.zip` and `downloads/Saber-Recorder-<version>.zip` into the site, uploads the zip to the academy Drive and the bot DMs it to linked staff. If it is ever published to the Chrome Web Store, the store gives a new extension ID, which **must** be added to `VITE_RECORDER_EXTENSION_IDS` (the link page only talks to known IDs). `externally_connectable` lists web origins, so it stays as is.
 
 ---
 
