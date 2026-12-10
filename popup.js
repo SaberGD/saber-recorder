@@ -14,9 +14,22 @@ let systemAccount = null;
 let picker = null;
 let lecture = null;
 let titleEdited = false;
-let defaultTitle = '';
-// تسجيل اجتماع: مش مربوط بجروب ولا محاضرة، بيترفع Drive في "تسجيلات عامة" ومش بيتبعت تليجرام
-let meeting = false;
+let tabTitle = '';
+let isMeet = false;
+// نوع التسجيل: 'lecture' | 'meeting' | 'free'. null = لسه مااختارش.
+// اختيار المدرب هو اللي بيحكم دايمًا: البحث عن المحاضرة بيشتغل بس لما يختار "محاضرة"،
+// ولو نتيجته وصلت بعد ما غيّر النوع، مش بتغيّر حاجة غير المحاضرة المحفوظة في الخلفية.
+let mode = null;
+let localOnly = false; // مش مربوط واختار يسجّل على الجهاز بس
+let active = null;
+let resolveTab;
+const tabReady = new Promise((r) => { resolveTab = r; });
+
+const MODE_HINTS = {
+  lecture: 'بيترفع في فولدر المحاضرة على Drive ويتبعت للجروب.',
+  meeting: 'اجتماع: من غير جروب ولا محاضرة. بيترفع في فولدر "تسجيلات عامة".',
+  free: 'تسجيل حر: من غير جروب ولا محاضرة. بيترفع في فولدر "تسجيلات عامة".',
+};
 
 init();
 
@@ -25,7 +38,24 @@ async function init() {
   renderQualityOptions();
   $('local-hint').textContent = `في فولدر Downloads/${CONFIG.LOCAL_FOLDER_NAME}`;
 
-  const active = await getActiveRecorder();
+  // الزراير بتتوصل قبل أي انتظار، علشان أي ضغطة بدري تتحسب
+  for (const btn of document.querySelectorAll('[data-mode]')) btn.addEventListener('click', () => setMode(btn.dataset.mode));
+  for (const s of SOURCES) $(`src-${s}`).addEventListener('change', syncSourceRows);
+  $('btn-start').addEventListener('click', start);
+  $('title').addEventListener('input', () => { titleEdited = true; });
+  const link = async () => {
+    // الـ popup هيتقفل لما نافذة الربط تفتح، والربط بيكمل في الخلفية
+    const res = await chrome.runtime.sendMessage({ type: 'link-system' });
+    if (res?.ok) window.close();
+  };
+  $('btn-link').addEventListener('click', link);
+  $('btn-link-again').addEventListener('click', link);
+  $('btn-local-only').addEventListener('click', () => {
+    localOnly = true;
+    showEntry();
+  });
+
+  active = await getActiveRecorder();
   if (active) await showActive(active);
 
   await loadOptions();
@@ -33,14 +63,70 @@ async function init() {
   await renderSystemAccount();
   await renderRecordings(active?.recId);
 
-  for (const s of SOURCES) $(`src-${s}`).addEventListener('change', syncSourceRows);
-  $('btn-start').addEventListener('click', start);
-  $('title').addEventListener('input', () => { titleEdited = true; });
-  $('opt-meeting').addEventListener('change', (e) => setMeeting(e.target.checked));
   chrome.storage.onChanged.addListener((changes) => {
     if (changes.systemAuth) renderSystemAccount();
     if (changes.recordings) renderRecordings(active?.recId);
   });
+}
+
+// أول شاشة: الربط لو مش مربوط، وبعدين "هتسجّل إيه؟" كل مرة
+function showEntry() {
+  if (active) return;
+  const gate = !systemAccount && !localOnly;
+  $('link-gate').classList.toggle('hidden', !gate);
+  $('mode-view').classList.toggle('hidden', gate || !!mode);
+  $('setup-view').classList.toggle('hidden', gate || !mode);
+  $('setup-actions').classList.toggle('hidden', gate || !mode);
+  $('local-only-note').classList.toggle('hidden', !!systemAccount || gate);
+  for (const btn of document.querySelectorAll('[data-mode="lecture"]')) btn.disabled = !systemAccount;
+  if (!systemAccount && mode === 'lecture') setMode(null);
+  if (!systemAccount) {
+    $('save-drive').checked = false;
+    $('save-drive').disabled = true;
+  } else {
+    $('save-drive').disabled = false;
+  }
+  chrome.storage.local.get('lastMode').then(({ lastMode }) => {
+    for (const btn of document.querySelectorAll('.mode-choice')) btn.classList.toggle('last', btn.dataset.mode === lastMode);
+  });
+}
+
+function setMode(next) {
+  if (next === 'lecture' && !systemAccount) return;
+  mode = next;
+  for (const btn of document.querySelectorAll('.mode-switch [data-mode]')) btn.setAttribute('aria-checked', String(btn.dataset.mode === mode));
+  if (mode) chrome.storage.local.set({ lastMode: mode });
+  $('mode-hint').textContent = MODE_HINTS[mode] || '';
+  $('lecture-picker').classList.toggle('hidden', mode !== 'lecture' || !picker);
+  if (mode === 'lecture') ensurePicker();
+  applyTitle();
+  showEntry();
+}
+
+// المحاضرة بتتحمّل مرة واحدة بس، أول ما يختار "محاضرة". لو رجع لها بعد ما بدّل، اختياره بيفضل زي ما هو.
+async function ensurePicker() {
+  if (picker || !systemAccount) return;
+  picker = createLecturePicker($('lecture-picker'), {
+    onChange(value) {
+      lecture = value;
+      applyTitle();
+    },
+  });
+  $('lecture-picker').classList.toggle('hidden', mode !== 'lecture');
+  await tabReady;
+  await picker.load({ meetUrl: sourceTab?.url || '' });
+}
+
+function applyTitle() {
+  if (titleEdited || !mode) return;
+  const date = new Date().toLocaleDateString('ar-EG', { day: 'numeric', month: 'long' });
+  const fromTab = isMeet && tabTitle ? `${tabTitle} — ${date}` : '';
+  const titles = {
+    lecture: lecture ? lectureLabel(lecture) : (fromTab || `محاضرة ${date}`),
+    meeting: fromTab || `اجتماع — ${date}`,
+    free: `تسجيل — ${date}`,
+  };
+  $('title').value = titles[mode];
 }
 
 function renderQualityOptions() {
@@ -80,7 +166,7 @@ async function detectSourceTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const notice = $('tab-notice');
   const isWeb = tab?.url && /^https?:/.test(tab.url);
-  const isMeet = isWeb && new URL(tab.url).hostname === 'meet.google.com' && /\/[a-z]{3}-[a-z]{4}-[a-z]{3}/.test(tab.url);
+  isMeet = isWeb && new URL(tab.url).hostname === 'meet.google.com' && /\/[a-z]{3}-[a-z]{4}-[a-z]{3}/.test(tab.url);
 
   sourceTab = isWeb ? tab : null;
   if (isMeet) {
@@ -94,21 +180,11 @@ async function detectSourceTab() {
     notice.textContent = 'افتح الإكستنشن من تاب الميتينج علشان صوت الطلبة يتسجّل مضمون.';
   }
 
-  const date = new Date().toLocaleDateString('ar-EG', { day: 'numeric', month: 'long' });
-  const tabTitle = (tab?.title || '').replace(/^Meet\s*[-–—:]\s*/i, '').trim();
-  const looksLikeCode = /^[a-z]{3}-[a-z]{4}-[a-z]{3}$/.test(tabTitle) || /google meet/i.test(tabTitle);
-  $('title').value = isMeet && tabTitle && !looksLikeCode ? `${tabTitle} — ${date}` : `محاضرة ${date}`;
-  defaultTitle = $('title').value;
-}
-
-function setMeeting(on) {
-  meeting = on;
-  $('lecture-heading').textContent = on ? 'الاجتماع' : 'المحاضرة';
-  $('lecture-picker').classList.toggle('hidden', on || !picker);
-  if (!titleEdited) {
-    const date = new Date().toLocaleDateString('ar-EG', { day: 'numeric', month: 'long' });
-    $('title').value = on ? `اجتماع — ${date}` : (lecture ? lectureLabel(lecture) : defaultTitle);
-  }
+  const rawTitle = (tab?.title || '').replace(/^Meet\s*[-–—:]\s*/i, '').trim();
+  const looksLikeCode = /^[a-z]{3}-[a-z]{4}-[a-z]{3}$/.test(rawTitle) || /google meet/i.test(rawTitle);
+  tabTitle = looksLikeCode ? '' : rawTitle;
+  resolveTab();
+  applyTitle();
 }
 
 async function renderSystemAccount() {
@@ -118,35 +194,22 @@ async function renderSystemAccount() {
     picker = null;
     lecture = null;
     $('lecture-picker').classList.add('hidden');
-    el.innerHTML = `
-      <div class="notice notice-info">اربط الإكستنشن بحسابك على السيستم مرة واحدة، علشان تعرف محاضراتك وترفع كل تسجيل في فولدر محاضرته.</div>
-      <button class="btn btn-primary btn-block" id="btn-link" style="margin-top:8px">ربط بحسابي على السيستم</button>`;
-    $('btn-link').addEventListener('click', async () => {
-      // الـ popup هيتقفل لما نافذة الربط تفتح، والربط بيكمل في الخلفية
-      const res = await chrome.runtime.sendMessage({ type: 'link-system' });
-      if (res?.ok) window.close();
-    });
+    el.classList.add('hidden');
+    el.innerHTML = '';
+    showEntry();
     return;
   }
 
-  el.innerHTML = `<div class="row"><span class="pill pill-ok">✓</span>
-    <span class="small grow">${escapeHtml(systemAccount.name || systemAccount.email)} <span class="muted ltr">${escapeHtml(systemAccount.email)}</span></span>
-    <button class="btn btn-link" id="btn-unlink">فصل</button></div>`;
+  localOnly = false;
+  el.classList.remove('hidden');
+  el.innerHTML = `<span class="pill pill-ok">✓</span>
+    <span class="grow">${escapeHtml(systemAccount.name || systemAccount.email)} <span class="muted ltr">${escapeHtml(systemAccount.email)}</span></span>
+    <button class="btn btn-link" id="btn-unlink" type="button">فصل</button>`;
   $('btn-unlink').addEventListener('click', async () => {
     if (!confirm('هتفصل الإكستنشن عن حسابك على السيستم؟ التسجيلات هتتحفظ على الجهاز بس لحد ما تربطها تاني.')) return;
     await chrome.runtime.sendMessage({ type: 'unlink-system' });
   });
-
-  if (!picker) {
-    $('lecture-picker').classList.toggle('hidden', meeting);
-    picker = createLecturePicker($('lecture-picker'), {
-      onChange(value) {
-        lecture = value;
-        if (value && !titleEdited && !meeting) $('title').value = lectureLabel(value);
-      },
-    });
-    await picker.load({ meetUrl: sourceTab?.url || '' });
-  }
+  showEntry();
 }
 
 function readOptions() {
@@ -156,8 +219,10 @@ function readOptions() {
     save: { local: $('save-local').checked, drive: $('save-drive').checked },
     quality: document.querySelector('input[name="quality"]:checked').value,
     autoStop: $('opt-autostop').checked,
-    kind: meeting ? 'meeting' : 'lecture',
-    lecture: meeting ? null : lecture,
+    // السيستم يعرف نوعين بس: المحاضرة، والتسجيل العام (اجتماع أو حر) اللي بيروح "تسجيلات عامة"
+    kind: mode === 'lecture' ? 'lecture' : 'meeting',
+    mode,
+    lecture: mode === 'lecture' ? lecture : null,
   };
 }
 
@@ -169,7 +234,9 @@ async function start() {
   if (error) return;
 
   const { lastOptions } = await chrome.storage.local.get('lastOptions');
-  await chrome.storage.local.set({ lastOptions: { ...lastOptions, ...options, title: '', lecture: null, kind: 'lecture' } });
+  // الحفظ على Drive اتقفل لأنه مش مربوط، فمنحفظش ده كاختيار المرة الجاية
+  const save = systemAccount ? options.save : { ...options.save, drive: lastOptions?.save?.drive ?? DEFAULT_OPTIONS.save.drive };
+  await chrome.storage.local.set({ lastOptions: { ...lastOptions, ...options, save, title: '', lecture: null, kind: 'lecture', mode: null } });
 
   const res = await chrome.runtime.sendMessage({ type: 'open-recorder', options, sourceTabId: sourceTab?.id ?? null });
   if (!res?.ok) {
@@ -181,6 +248,7 @@ async function start() {
 }
 
 function validate(options) {
+  if (!mode) return 'اختار هتسجّل إيه: محاضرة ولا اجتماع ولا تسجيل حر.';
   if (!options.sources.screen && !options.sources.systemAudio && !options.sources.mic) {
     return 'لازم تختار حاجة واحدة على الأقل تتسجّل.';
   }

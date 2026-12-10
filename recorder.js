@@ -96,7 +96,7 @@ function showReady() {
     save.local && `<div class="row"><span class="pill pill-ok">✓</span> حفظ نسخة على الجهاز في Downloads/${CONFIG.LOCAL_FOLDER_NAME}</div>`,
     save.drive && `<div class="row"><span class="pill pill-ok">✓</span> رفع تلقائي على Drive الأكاديمية أثناء التسجيل</div>
       <div class="muted" style="margin-top:4px; margin-inline-start:34px">${session.options.kind === 'meeting'
-        ? 'اجتماع: فولدر <b>تسجيلات عامة</b>، ومش بيتبعت تليجرام'
+        ? `${session.options.mode === 'free' ? 'تسجيل حر' : 'اجتماع'}: فولدر <b>تسجيلات عامة</b>، ومش بيتبعت للجروب`
         : `المحاضرة: <b>${escapeHtml(lectureLabel(session.options.lecture))}</b>`}</div>`,
   ].filter(Boolean).join('');
 
