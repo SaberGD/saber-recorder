@@ -111,7 +111,7 @@ Base URL: `https://us-central1-sg-tms-v2.cloudfunctions.net/recorder`
 | `POST /joint-lectures/:id/cancel` | ID token | Cancel before it starts; restores numbering. |
 
 ### Drive layout & scope
-Meeting recordings (the extension's "تسجيل اجتماع" option) live apart, in `تسجيلات عامة / YYYY-MM /`, and have no group, lecture or Telegram step.
+Meeting recordings (the popup's "اجتماع" and "تسجيل حر" choices, both sent as kind `meeting`) live apart, in `تسجيلات عامة / YYYY-MM /`, and have no group, lecture or Telegram step.
 
 Lectures: `تسجيلات المحاضرات / <courseName> / <batchCode or group name> / محاضرة NN - <trainer name>` and files named `<batchCode> - محاضرة NN[ - جزء N] - YYYY-MM-DD HH.MM.mp4` (Cairo time). The scope is `drive.file`: the backend only sees folders/files it created, which is why archiving and moving must be done by the backend, not by n8n or a person's script.
 

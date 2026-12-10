@@ -79,10 +79,13 @@ function showEntry() {
   $('setup-actions').classList.toggle('hidden', gate || !mode);
   $('local-only-note').classList.toggle('hidden', !!systemAccount || gate);
   for (const btn of document.querySelectorAll('[data-mode="lecture"]')) btn.disabled = !systemAccount;
+  $('mode-hint').textContent = !mode ? '' : systemAccount ? MODE_HINTS[mode] : 'بيتحفظ على جهازك بس، من غير رفع.';
   if (!systemAccount && mode === 'lecture') setMode(null);
   if (!systemAccount) {
+    // مش مربوط: الحفظ على الجهاز بس
     $('save-drive').checked = false;
     $('save-drive').disabled = true;
+    $('save-local').checked = true;
   } else {
     $('save-drive').disabled = false;
   }
@@ -96,7 +99,6 @@ function setMode(next) {
   mode = next;
   for (const btn of document.querySelectorAll('.mode-switch [data-mode]')) btn.setAttribute('aria-checked', String(btn.dataset.mode === mode));
   if (mode) chrome.storage.local.set({ lastMode: mode });
-  $('mode-hint').textContent = MODE_HINTS[mode] || '';
   $('lecture-picker').classList.toggle('hidden', mode !== 'lecture' || !picker);
   if (mode === 'lecture') ensurePicker();
   applyTitle();
@@ -201,7 +203,8 @@ async function renderSystemAccount() {
   }
 
   localOnly = false;
-  el.classList.remove('hidden');
+  // أثناء التسجيل مفيش "فصل": فصل الحساب في النص يوقف الرفع على Drive
+  el.classList.toggle('hidden', !!active);
   el.innerHTML = `<span class="pill pill-ok">✓</span>
     <span class="grow">${escapeHtml(systemAccount.name || systemAccount.email)} <span class="muted ltr">${escapeHtml(systemAccount.email)}</span></span>
     <button class="btn btn-link" id="btn-unlink" type="button">فصل</button>`;
@@ -234,8 +237,8 @@ async function start() {
   if (error) return;
 
   const { lastOptions } = await chrome.storage.local.get('lastOptions');
-  // الحفظ على Drive اتقفل لأنه مش مربوط، فمنحفظش ده كاختيار المرة الجاية
-  const save = systemAccount ? options.save : { ...options.save, drive: lastOptions?.save?.drive ?? DEFAULT_OPTIONS.save.drive };
+  // أماكن الحفظ اتفرضت لأنه مش مربوط، فمنحفظهاش كاختيار المرة الجاية
+  const save = systemAccount ? options.save : (lastOptions?.save || DEFAULT_OPTIONS.save);
   await chrome.storage.local.set({ lastOptions: { ...lastOptions, ...options, save, title: '', lecture: null, kind: 'lecture', mode: null } });
 
   const res = await chrome.runtime.sendMessage({ type: 'open-recorder', options, sourceTabId: sourceTab?.id ?? null });
