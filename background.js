@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { saveSystemLink, unlinkSystem } from './lib/system.js';
+import { saveSystemLink, unlinkSystem, getSystemAccount } from './lib/system.js';
 import { listRecordings, patchRecording, getActiveRecorder } from './lib/recordings.js';
 
 const RECORDER_SIZE = { width: 440, height: 720 };
@@ -83,6 +83,13 @@ chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => 
   if (sender.origin !== CONFIG.SYSTEM_ORIGIN) {
     sendResponse({ ok: false, error: 'رسالة غير مسموح بيها' });
     return false;
+  }
+  // السيستم بيسأل: الإكستنشن متسطّبة ومربوطة بأنهي حساب؟ (قراية بس، مفيش توكن بيطلع برّه)
+  if (message?.type === 'recorder-status') {
+    getSystemAccount()
+      .then((account) => sendResponse({ ok: true, linked: !!account, email: account?.email || '', name: account?.name || '', version: chrome.runtime.getManifest().version }))
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
   }
   if (message?.type === 'link-page-ready') {
     chrome.storage.session.set({ linkPageReady: true }).then(() => sendResponse({ ok: true }));
