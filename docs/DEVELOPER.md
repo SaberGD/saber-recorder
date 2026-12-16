@@ -54,7 +54,7 @@ A trainer records an online lecture with the **Saber Recorder** Chrome extension
 
 ## 3. Chrome extension (`SaberGD/saber-recorder`)
 
-MV3, Chrome 116+. Current version **1.4.1** (training system can check that the extension is installed and linked, popup asks lecture / meeting / free recording on every open, linking required first with a local-only escape, Saber Group redesign by the academy, joint lecture label, fixed popup size, A−/A+ UI size, meeting recordings, MP4 recording).
+MV3, Chrome 116+. Current version **1.4.2** (lecture the trainer started from the system is picked by the backend, status text says how it was found, training system can check that the extension is installed and linked, popup asks lecture / meeting / free recording on every open, linking required first with a local-only escape, Saber Group redesign by the academy, joint lecture label, fixed popup size, A−/A+ UI size, meeting recordings, MP4 recording).
 
 | File | Role |
 |---|---|
